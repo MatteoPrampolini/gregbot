@@ -1,0 +1,17 @@
+.gocache/
+.env
+.env.*
+!.env.example
+bot_state.json
+.vscode/
+.idea/
+*.exe
+*.log
+*.test
+coverage.out
+*.pem
+*.key
+*.crt
+*.p12
+Thumbs.db
+.DS_Store
