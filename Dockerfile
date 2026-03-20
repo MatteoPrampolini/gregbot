@@ -1,5 +1,5 @@
 # build
-FROM golang:1.24-alpine3.24 AS build
+FROM golang:1.24-alpine3.23 AS build
 WORKDIR /src
 
 COPY go.mod go.sum ./
@@ -10,7 +10,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/gregbot .
 
 # run
-FROM alpine:3.24
+FROM alpine:3.23
 RUN apk add --no-cache ca-certificates
 WORKDIR /app
 

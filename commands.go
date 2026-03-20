@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -49,11 +50,11 @@ func buildCommands(appCfg AppConfig) []Command {
 
 				out, _, _, err := ptero.ListPlayers(ctx)
 				if err != nil {
-					editOriginal(session, event, "Unable to read online players: "+truncateForDiscord(err.Error(), 1500))
+					editOriginal(session, event, "**Unable to read online players:** *"+truncateForDiscord(err.Error(), 1500)+"*")
 					return
 				}
 
-				editOriginal(session, event, strings.ReplaceAll(strings.TrimSpace(out), "online:", "online: "))
+				editOriginal(session, event, "**Online players**\n*"+strings.ReplaceAll(strings.TrimSpace(out), "online:", "online: ")+"*")
 			},
 		},
 		{
@@ -67,12 +68,13 @@ func buildCommands(appCfg AppConfig) []Command {
 				ctx, cancel := newCommandContext(appCfg)
 				defer cancel()
 
-				if err := ptero.CreateBackup(ctx); err != nil {
-					editOriginal(session, event, "Unable to trigger the Minecraft backup: "+truncateForDiscord(err.Error(), 1500))
+				_, err := ptero.CreateBackup(ctx)
+				if err != nil {
+					editOriginal(session, event, "**Unable to trigger the Minecraft backup:** *"+truncateForDiscord(err.Error(), 1500)+"*")
 					return
 				}
 
-				editOriginal(session, event, "Minecraft backup command sent.")
+				editOriginal(session, event, "backup lanciato")
 			},
 		},
 		{
@@ -102,7 +104,7 @@ func buildCommands(appCfg AppConfig) []Command {
 					},
 				}
 
-				respondWithComponents(session, event, "Do you want to stop the Minecraft server?", false, components)
+				respondWithComponents(session, event, "**Do you want to stop the Minecraft server?**", false, components)
 			},
 		},
 		{
@@ -130,17 +132,28 @@ func buildCommands(appCfg AppConfig) []Command {
 				ctx, cancel := newCommandContext(appCfg)
 				defer cancel()
 
+				resources, err := ptero.GetServerResources(ctx)
+				if err != nil {
+					editOriginal(session, event, "**Unable to verify server state:** *"+truncateForDiscord(err.Error(), 1500)+"*")
+					return
+				}
+
+				if blockedMsg := startBlockedMessage(resources.Attributes.CurrentState); blockedMsg != "" {
+					editOriginal(session, event, blockedMsg)
+					return
+				}
+
 				if err := ptero.SetPowerState(ctx, "start"); err != nil {
-					editOriginal(session, event, "Unable to start the server: "+truncateForDiscord(err.Error(), 1500))
+					editOriginal(session, event, "**Unable to start the server:** *"+truncateForDiscord(err.Error(), 1500)+"*")
 					return
 				}
 
 				if err := recordStartNow(); err != nil {
-					editOriginal(session, event, "Server started, but I could not save the start time: "+truncateForDiscord(err.Error(), 1500))
+					editOriginal(session, event, "**Server started, but I could not save the start time:** *"+truncateForDiscord(err.Error(), 1500)+"*")
 					return
 				}
 
-				editOriginal(session, event, "Start signal sent. Wait a few minutes.")
+				editOriginal(session, event, "**Start signal sent.** *Wait a few minutes.*")
 			},
 		},
 	}
@@ -150,7 +163,7 @@ func buildCommands(appCfg AppConfig) []Command {
 			Name:        "trello",
 			Description: "Show the Trello board link",
 			Handler: func(session *discordgo.Session, event *discordgo.InteractionCreate, appCfg AppConfig, ptero *PterodactylClient) {
-				respond(session, event, appCfg.Discord.TrelloURL, false)
+				respond(session, event, "**Trello board:**\n"+appCfg.Discord.TrelloURL, false)
 			},
 		})
 	}
@@ -164,13 +177,13 @@ func newCommandContext(appCfg AppConfig) (context.Context, context.CancelFunc) {
 
 func buildHelpMessage(commands []Command) string {
 	var b strings.Builder
-	b.WriteString("Available commands:\n")
+	b.WriteString("**Available commands:**\n")
 	for _, cmd := range commands {
 		name := "/" + cmd.Name
 		if cmd.Usage != "" {
 			name += " " + cmd.Usage
 		}
-		b.WriteString("- **" + name + "**: " + cmd.Description + "\n")
+		b.WriteString("- **" + name + "**: *" + cmd.Description + "*\n")
 	}
 	return b.String()
 }
@@ -181,7 +194,7 @@ func buildInfoMessage(ctx context.Context, appCfg AppConfig, ptero *PterodactylC
 
 	serverName := appCfg.Pterodactyl.ServerID
 	address := appCfg.Pterodactyl.ServerIp
-	state := "unknown"
+	state := ""
 
 	if detailsErr == nil {
 		if strings.TrimSpace(details.Attributes.Name) != "" {
@@ -194,51 +207,80 @@ func buildInfoMessage(ctx context.Context, appCfg AppConfig, ptero *PterodactylC
 		state = formatStateLabel(resources.Attributes.CurrentState)
 	}
 
-	var extra []string
-	if detailsErr != nil {
-		extra = append(extra, "Panel details unavailable.")
-	}
-	if resourcesErr != nil {
-		extra = append(extra, "Live status unavailable.")
+	lines := []string{fmt.Sprintf("**Server:** **%s**", serverName)}
+
+	if version := strings.TrimSpace(appCfg.GameVersion); version != "" {
+		lines = append(lines, "**Version:** *"+version+"*")
 	}
 
-	message := fmt.Sprintf(
-		"**Server:** %s\n**Version:** %s\n**Address:** %s\n**State:** %s\n**Latest event:** %s",
-		serverName,
-		fallbackString(appCfg.GameVersion, "unknown"),
-		fallbackString(address, "not available"),
-		state,
-		formatLastPowerEventForUser(),
-	)
-
-	if len(extra) > 0 {
-		message += "\n" + strings.Join(extra, " ")
+	if address = strings.TrimSpace(address); address != "" {
+		lines = append(lines, "**Address:** *"+address+"*")
 	}
 
-	return message
+	if state != "" {
+		lines = append(lines, "**State:** *"+state+"*")
+	}
+
+	lines = append(lines, "**Latest event:** *"+formatLastPowerEventForUser()+"*")
+
+	return strings.Join(lines, "\n")
 }
 
 func healthStatusMsg(ctx context.Context, ptero *PterodactylClient) string {
 	resources, err := ptero.GetServerResources(ctx)
 	if err != nil {
-		return "Unable to query Pterodactyl: " + truncateForDiscord(err.Error(), 1500)
+		return "**Unable to query Pterodactyl:** *" + truncateForDiscord(err.Error(), 1500) + "*"
 	}
 
 	stats := resources.Attributes.Resources
-	lines := []string{
-		"State: " + formatStateLabel(resources.Attributes.CurrentState),
-		fmt.Sprintf("CPU: %.2f%%", stats.CPUAbsolute),
-		fmt.Sprintf("RAM: %s / %s", formatBytes(stats.MemoryBytes), formatBytes(stats.MemoryLimitBytes)),
-		fmt.Sprintf("Disk: %s", formatBytes(stats.DiskBytes)),
-		fmt.Sprintf("RX/TX traffic: %s / %s", formatBytes(stats.NetworkRXBytes), formatBytes(stats.NetworkTXBytes)),
-		"Uptime: " + formatUptime(stats.Uptime),
+	state := formatStateLabel(resources.Attributes.CurrentState)
+	lines := []string{}
+
+	if state != "" {
+		lines = append(lines, fmt.Sprintf("**State:** *%s*", state))
+	}
+
+	if !math.IsNaN(stats.CPUAbsolute) && !math.IsInf(stats.CPUAbsolute, 0) {
+		lines = append(lines, fmt.Sprintf("**CPU:** %.2f%%", stats.CPUAbsolute))
+	}
+
+	if ptero.cfg.APIVersion == "0.7" {
+		if stats.MemoryBytes > 0 {
+			lines = append(lines, fmt.Sprintf("**RAM:** *%s used*", formatBytes(stats.MemoryBytes)))
+		}
+	} else {
+		limitBytes := resolvedMemoryLimitBytes(stats)
+		if limitBytes > 0 {
+			ramPercentage := (float64(stats.MemoryBytes) / float64(limitBytes)) * 100
+			if !math.IsNaN(ramPercentage) && !math.IsInf(ramPercentage, 0) {
+				lines = append(lines, fmt.Sprintf("**RAM:** %.2f%% *(%s / %s)*", ramPercentage, formatBytes(stats.MemoryBytes), formatBytes(limitBytes)))
+			}
+		} else if stats.MemoryBytes > 0 {
+			lines = append(lines, fmt.Sprintf("**RAM:** *%s used*", formatBytes(stats.MemoryBytes)))
+		}
+	}
+
+	if stats.Uptime > 0 {
+		lines = append(lines, "**Uptime:** "+formatUptime(stats.Uptime))
 	}
 
 	if resources.Attributes.IsSuspended {
-		lines = append(lines, "The server is suspended.")
+		lines = append(lines, "*The server is suspended.*")
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+func resolvedMemoryLimitBytes(stats ServerResourceValues) int64 {
+	if stats.MemoryLimitBytes > 0 {
+		return stats.MemoryLimitBytes
+	}
+
+	if stats.MemoryLimit > 0 {
+		return stats.MemoryLimit * 1024 * 1024
+	}
+
+	return 0
 }
 
 func buildPublicAddress(override string, allocation *AllocationAttributes) string {
@@ -288,10 +330,29 @@ func formatStateLabel(state string) string {
 	case "stopping":
 		return "stopping"
 	default:
-		if state == "" {
-			return "unknown"
-		}
-		return state
+		return strings.TrimSpace(state)
+	}
+}
+
+func startBlockedMessage(state string) string {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "running":
+		return "**Server already running.**"
+	case "starting":
+		return "**Server is already starting.**"
+	default:
+		return ""
+	}
+}
+
+func stopBlockedMessage(state string) string {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "offline":
+		return "**Server already offline.**"
+	case "stopping":
+		return "**Server is already stopping.**"
+	default:
+		return ""
 	}
 }
 

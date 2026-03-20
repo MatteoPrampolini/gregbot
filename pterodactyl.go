@@ -81,6 +81,7 @@ type ServerResourcesAttributes struct {
 type ServerResourceValues struct {
 	MemoryBytes      int64   `json:"memory_bytes"`
 	MemoryLimitBytes int64   `json:"memory_limit_bytes"`
+	MemoryLimit      int64   `json:"memory_limit"`
 	CPUAbsolute      float64 `json:"cpu_absolute"`
 	DiskBytes        int64   `json:"disk_bytes"`
 	NetworkRXBytes   int64   `json:"network_rx_bytes"`
@@ -124,8 +125,12 @@ func (c *PterodactylClient) GetServerDetails(ctx context.Context) (ServerDetails
 
 func (c *PterodactylClient) GetServerResources(ctx context.Context) (ServerResourcesResponse, error) {
 	var response ServerResourcesResponse
-	err := c.doJSON(ctx, http.MethodGet, "/api/client/servers/"+c.cfg.ServerID+"/resources", nil, &response)
+	err := c.doJSON(ctx, http.MethodGet, c.serverResourcesPath(), nil, &response)
 	return response, err
+}
+
+func (c *PterodactylClient) serverResourcesPath() string {
+	return "/api/client/servers/" + c.cfg.ServerID + "/resources"
 }
 
 func (c *PterodactylClient) SetPowerState(ctx context.Context, signal string) error {
@@ -136,17 +141,25 @@ func (c *PterodactylClient) SendConsoleCommand(ctx context.Context, command stri
 	return c.doJSON(ctx, http.MethodPost, "/api/client/servers/"+c.cfg.ServerID+"/command", map[string]string{"command": command}, nil)
 }
 
-func (c *PterodactylClient) CreateBackup(ctx context.Context) error {
+func (c *PterodactylClient) CreateBackup(ctx context.Context) (string, error) {
 	resources, err := c.GetServerResources(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	if strings.ToLower(resources.Attributes.CurrentState) != "running" {
-		return fmt.Errorf("the server is not running (state: %s)", formatStateLabel(resources.Attributes.CurrentState))
+		return "", fmt.Errorf("the server is not running (state: %s)", formatStateLabel(resources.Attributes.CurrentState))
 	}
 
-	return c.SendConsoleCommand(ctx, "/backup")
+	line, err := c.sendConsoleCommandAndWait(ctx, "/backup start", func(output string) bool {
+		lower := strings.ToLower(output)
+		return strings.Contains(lower, "backup") || strings.Contains(lower, "saved") || strings.Contains(lower, "compress") || strings.Contains(lower, "archive")
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return strings.TrimSpace(line), nil
 }
 
 func (c *PterodactylClient) ListPlayers(ctx context.Context) (string, int, int, error) {
@@ -297,11 +310,26 @@ func (c *PterodactylClient) doJSON(ctx context.Context, method, path string, bod
 		return nil
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(dst); err != nil {
-		if err == io.EOF {
-			return nil
-		}
+	responseBody, err := io.ReadAll(resp.Body)
+	if err != nil {
 		return err
+	}
+
+	if len(responseBody) == 0 {
+		return nil
+	}
+
+	if err := json.Unmarshal(responseBody, dst); err != nil {
+		preview := strings.TrimSpace(string(responseBody))
+		if len(preview) > 120 {
+			preview = preview[:120] + "..."
+		}
+
+		if strings.HasPrefix(strings.ToLower(preview), "<!doctype") || strings.HasPrefix(strings.ToLower(preview), "<html") || strings.HasPrefix(preview, "<") {
+			return fmt.Errorf("unexpected HTML response from %s%s; check PTERODACTYL_PANEL_URL (must be panel root, not /server): %s", c.cfg.PanelURL, path, preview)
+		}
+
+		return fmt.Errorf("invalid JSON response from %s%s: %w", c.cfg.PanelURL, path, err)
 	}
 
 	return nil

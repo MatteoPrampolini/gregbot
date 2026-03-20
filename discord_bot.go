@@ -100,12 +100,12 @@ func (b *DiscordBot) handleApplicationCommand(session *discordgo.Session, event 
 
 	handler, ok := b.commandMap[cmdName]
 	if !ok {
-		respond(session, event, "Unknown command.", true)
+		respond(session, event, "**Unknown command.**", true)
 		return
 	}
 
 	if cmdName != "help" && !hasRole(event, b.appCfg.Discord.AllowedRoleID) {
-		respond(session, event, "You are not greg enough.", true)
+		respond(session, event, "*You are not greg enough.*", true)
 		return
 	}
 
@@ -119,19 +119,19 @@ func (b *DiscordBot) handleMessageComponent(session *discordgo.Session, event *d
 	}
 
 	if !hasRole(event, b.appCfg.Discord.AllowedRoleID) {
-		respond(session, event, "You are not greg enough.", true)
+		respond(session, event, "*You are not greg enough.*", true)
 		return
 	}
 
 	clickerID := interactionUserID(event)
 	ownerID := strings.TrimPrefix(strings.TrimPrefix(customID, stopConfirmPrefix), stopCancelPrefix)
 	if ownerID == "" || clickerID == "" || clickerID != ownerID {
-		respond(session, event, "This button is not for you.", true)
+		respond(session, event, "*This button is not for you.*", true)
 		return
 	}
 
 	if strings.HasPrefix(customID, stopCancelPrefix) {
-		updateMessage(session, event, "Operation cancelled.", []discordgo.MessageComponent{})
+		updateMessage(session, event, "*Operation cancelled.*", []discordgo.MessageComponent{})
 		return
 	}
 
@@ -143,8 +143,19 @@ func (b *DiscordBot) handleMessageComponent(session *discordgo.Session, event *d
 	ctx, cancel := newCommandContext(b.appCfg)
 	defer cancel()
 
+	resources, err := b.ptero.GetServerResources(ctx)
+	if err != nil {
+		editOriginalWithComponents(session, event, "**Unable to verify server state:** *"+truncateForDiscord(err.Error(), 1500)+"*", []discordgo.MessageComponent{})
+		return
+	}
+
+	if blockedMsg := stopBlockedMessage(resources.Attributes.CurrentState); blockedMsg != "" {
+		editOriginalWithComponents(session, event, blockedMsg, []discordgo.MessageComponent{})
+		return
+	}
+
 	if err := b.ptero.SetPowerState(ctx, "stop"); err != nil {
-		editOriginalWithComponents(session, event, "Unable to stop the server: "+truncateForDiscord(err.Error(), 1500), []discordgo.MessageComponent{})
+		editOriginalWithComponents(session, event, "**Unable to stop the server:** *"+truncateForDiscord(err.Error(), 1500)+"*", []discordgo.MessageComponent{})
 		return
 	}
 
@@ -152,7 +163,7 @@ func (b *DiscordBot) handleMessageComponent(session *discordgo.Session, event *d
 		log.Printf("[state] failed to persist manual stop: %v", err)
 	}
 
-	editOriginalWithComponents(session, event, "Stop signal sent to the server.", []discordgo.MessageComponent{})
+	editOriginalWithComponents(session, event, "**Stop signal sent to the server.**", []discordgo.MessageComponent{})
 }
 
 func hasRole(event *discordgo.InteractionCreate, roleID string) bool {

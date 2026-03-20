@@ -19,4 +19,5 @@ coverage.out
 *.p12
 Thumbs.db
 .DS_Store
-main_OLD.go
+gregbot.exe~
+gregbot.exe
