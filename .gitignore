@@ -1,4 +1,5 @@
 .gocache/
+.gomodcache/
 .env
 .env.*
 !.env.example

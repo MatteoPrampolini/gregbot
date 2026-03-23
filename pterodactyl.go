@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/ioutil"
 	"log"
 	"net/http"
 	"net/url"
@@ -276,7 +277,7 @@ func (c *PterodactylClient) getWebsocketCredentials(ctx context.Context) (websoc
 	return response.Data, err
 }
 
-func (c *PterodactylClient) doJSON(ctx context.Context, method, path string, body any, dst any) error {
+func (c *PterodactylClient) doJSON(ctx context.Context, method, path string, body interface{}, dst interface{}) error {
 	var reader io.Reader
 	if body != nil {
 		payload, err := json.Marshal(body)
@@ -306,11 +307,11 @@ func (c *PterodactylClient) doJSON(ctx context.Context, method, path string, bod
 	}
 
 	if dst == nil || resp.StatusCode == http.StatusNoContent {
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(ioutil.Discard, resp.Body)
 		return nil
 	}
 
-	responseBody, err := io.ReadAll(resp.Body)
+	responseBody, err := ioutil.ReadAll(resp.Body)
 	if err != nil {
 		return err
 	}
@@ -336,7 +337,7 @@ func (c *PterodactylClient) doJSON(ctx context.Context, method, path string, bod
 }
 
 func decodeAPIError(resp *http.Response) error {
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := ioutil.ReadAll(resp.Body)
 
 	var envelope apiErrorEnvelope
 	if err := json.Unmarshal(body, &envelope); err == nil && len(envelope.Errors) > 0 {

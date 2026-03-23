@@ -366,12 +366,12 @@ func hasExplicitPort(address string) bool {
 	return err == nil
 }
 
-func fallbackString(value, fallback string) string {
-	if strings.TrimSpace(value) == "" {
-		return fallback
-	}
-	return value
-}
+// func fallbackString(value, fallback string) string {
+// 	if strings.TrimSpace(value) == "" {
+// 		return fallback
+// 	}
+// 	return value
+// }
 
 func formatStateLabel(state string) string {
 	switch strings.ToLower(strings.TrimSpace(state)) {

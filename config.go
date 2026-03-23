@@ -69,13 +69,13 @@ func firstNonEmptyEnv(keys ...string) string {
 	return ""
 }
 
-func envOrDefault(key, fallback string) string {
-	value := strings.TrimSpace(os.Getenv(key))
-	if value == "" {
-		return fallback
-	}
-	return value
-}
+// func envOrDefault(key, fallback string) string {
+// 	value := strings.TrimSpace(os.Getenv(key))
+// 	if value == "" {
+// 		return fallback
+// 	}
+// 	return value
+// }
 
 func envDurationSeconds(key string, fallbackSeconds int) time.Duration {
 	value := strings.TrimSpace(os.Getenv(key))

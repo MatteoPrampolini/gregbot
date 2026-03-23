@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io/ioutil"
 	"log"
 	"os"
 	"sync"
@@ -34,7 +35,7 @@ func initRuntimeState() {
 }
 
 func loadPersistedState() PersistedState {
-	data, err := os.ReadFile(stateFilePath)
+	data, err := ioutil.ReadFile(stateFilePath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			fallback := PersistedState{}
@@ -64,7 +65,7 @@ func savePersistedState(stored PersistedState) error {
 	}
 
 	tmpPath := stateFilePath + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
+	if err := ioutil.WriteFile(tmpPath, data, 0644); err != nil {
 		return err
 	}
 
