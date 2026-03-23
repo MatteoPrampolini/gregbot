@@ -1,5 +1,4 @@
-module gregbot
-
+module github.com/MatteoPrampolini/gregbot
 go 1.24.13
 
 require (
