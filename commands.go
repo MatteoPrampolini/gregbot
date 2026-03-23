@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -75,6 +77,58 @@ func buildCommands(appCfg AppConfig) []Command {
 				}
 
 				editOriginal(session, event, "backup lanciato")
+			},
+		},
+		{
+			Name:        "chat",
+			Description: "Send a message to the Minecraft chat",
+			Usage:       "<message>",
+			Options: []*discordgo.ApplicationCommandOption{
+				{
+					Type:        discordgo.ApplicationCommandOptionString,
+					Name:        "message",
+					Description: "Plain text message to send",
+					Required:    true,
+				},
+			},
+			Handler: func(session *discordgo.Session, event *discordgo.InteractionCreate, appCfg AppConfig, ptero *PterodactylClient) {
+				message, err := requiredStringOption(event, "message")
+				if err != nil {
+					respond(session, event, "**Missing message:** *"+truncateForDiscord(err.Error(), 1500)+"*", true)
+					return
+				}
+
+				message, err = sanitizeChatMessage(message)
+				if err != nil {
+					respond(session, event, "**Invalid message:** *"+truncateForDiscord(err.Error(), 1500)+"*", true)
+					return
+				}
+
+				username, err := sanitizeChatUsername(interactionUsername(event))
+				if err != nil {
+					respond(session, event, "**Invalid username:** *"+truncateForDiscord(err.Error(), 1500)+"*", true)
+					return
+				}
+
+				commandMessage, err := buildConsoleChatMessage(message, username)
+				if err != nil {
+					respond(session, event, "**Invalid message:** *"+truncateForDiscord(err.Error(), 1500)+"*", true)
+					return
+				}
+
+				if err := deferResponse(session, event, true); err != nil {
+					return
+				}
+
+				ctx, cancel := newCommandContext(appCfg)
+				defer cancel()
+
+				if err := ptero.SendConsoleCommand(ctx, "/say "+commandMessage); err != nil {
+					editOriginal(session, event, "**Unable to send the chat message:** *"+truncateForDiscord(err.Error(), 1500)+"*")
+					return
+				}
+
+				editOriginal(session, event, "**Chat message sent.**")
 			},
 		},
 		{
@@ -414,4 +468,122 @@ func truncateForDiscord(value string, max int) string {
 		return value
 	}
 	return string(runes[:max]) + "\n...[truncated]"
+}
+
+func requiredStringOption(event *discordgo.InteractionCreate, name string) (string, error) {
+	for _, option := range event.ApplicationCommandData().Options {
+		if option.Name != name {
+			continue
+		}
+
+		value := strings.TrimSpace(option.StringValue())
+		if value == "" {
+			return "", fmt.Errorf("option %q is empty", name)
+		}
+
+		return value, nil
+	}
+
+	return "", fmt.Errorf("option %q is required", name)
+}
+
+func sanitizeChatMessage(raw string) (string, error) {
+	return sanitizeChatText(raw, 256, "message")
+}
+
+func sanitizeChatUsername(raw string) (string, error) {
+	return sanitizeChatText(raw, 32, "username")
+}
+
+func sanitizeChatText(raw string, maxLen int, field string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", fmt.Errorf("%s cannot be empty", field)
+	}
+
+	var b strings.Builder
+	prevSpace := false
+
+	for _, r := range raw {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			if b.Len() > 0 && !prevSpace {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+		case unicode.IsSpace(r):
+			if b.Len() > 0 && !prevSpace {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+		case !unicode.IsPrint(r):
+			continue
+		case isDisallowedChatRune(r):
+			continue
+		default:
+			b.WriteRune(r)
+			prevSpace = false
+		}
+	}
+
+	value := strings.TrimSpace(b.String())
+	if value == "" {
+		return "", fmt.Errorf("%s is empty after sanitization", field)
+	}
+
+	if utf8.RuneCountInString(value) > maxLen {
+		return "", fmt.Errorf("%s is too long (max %d characters)", field, maxLen)
+	}
+
+	return value, nil
+}
+
+func buildConsoleChatMessage(message, username string) (string, error) {
+	message = strings.TrimSpace(message)
+	username = strings.TrimSpace(username)
+	if message == "" {
+		return "", fmt.Errorf("message cannot be empty")
+	}
+	if username == "" {
+		return "", fmt.Errorf("username cannot be empty")
+	}
+
+	suffix := " -" + username
+	if len(message) >= 2 {
+		first := message[0]
+		last := message[len(message)-1]
+		if (first == '"' || first == '\'') && first == last {
+			composed := message[:len(message)-1] + suffix + message[len(message)-1:]
+			if utf8.RuneCountInString(composed) > 256 {
+				return "", fmt.Errorf("message is too long (max 256 characters)")
+			}
+			return composed, nil
+		}
+	}
+
+	composed := message + suffix
+	if utf8.RuneCountInString(composed) > 256 {
+		return "", fmt.Errorf("message is too long (max 256 characters)")
+	}
+
+	return composed, nil
+}
+
+func isDisallowedChatRune(r rune) bool {
+	switch {
+	case r == utf8.RuneError:
+		return true
+	case r == 0x200D || r == 0x20E3:
+		return true
+	case r >= 0xFE00 && r <= 0xFE0F:
+		return true
+	case r >= 0x1F1E6 && r <= 0x1F1FF:
+		return true
+	case r >= 0x1F300 && r <= 0x1FAFF:
+		return true
+	case r >= 0xE0020 && r <= 0xE007F:
+		return true
+	default:
+		return false
+	}
 }

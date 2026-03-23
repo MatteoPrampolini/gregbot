@@ -190,6 +190,31 @@ func interactionUserID(event *discordgo.InteractionCreate) string {
 	return ""
 }
 
+func interactionUsername(event *discordgo.InteractionCreate) string {
+	if event.Member != nil && event.Member.User != nil {
+		if name := strings.TrimSpace(event.Member.User.Username); name != "" {
+			return name
+		}
+		if name := strings.TrimSpace(event.Member.User.GlobalName); name != "" {
+			return name
+		}
+	}
+	if event.User != nil {
+		if name := strings.TrimSpace(event.User.Username); name != "" {
+			return name
+		}
+		if name := strings.TrimSpace(event.User.GlobalName); name != "" {
+			return name
+		}
+	}
+	if event.Member != nil {
+		if name := strings.TrimSpace(event.Member.Nick); name != "" {
+			return name
+		}
+	}
+	return "unknown"
+}
+
 func respond(session *discordgo.Session, event *discordgo.InteractionCreate, content string, ephemeral bool) {
 	data := &discordgo.InteractionResponseData{Content: content}
 	if ephemeral {

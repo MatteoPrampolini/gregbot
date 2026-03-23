@@ -6,12 +6,13 @@ import (
 	"os/signal"
 	"syscall"
 
+	"fmt"
+
 	"github.com/joho/godotenv"
 )
 
 func main() {
-	log.Println("starting GregBot")
-
+	fmt.Println("started") //needed for golang egg
 	_ = godotenv.Load()
 
 	appCfg := loadAppConfig()
